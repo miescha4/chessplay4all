@@ -967,6 +967,7 @@ tr.is-highlight > :last-child { box-shadow: 12px 0 var(--fill-tertiary); }
                 <div>
                   <label class="x-check"><input type="checkbox" id="demoAll" /> Режим проверки: открыть все задачи</label>
                   <button class="x-ghost" type="button" id="resetBtn">Сбросить прогресс игрока</button>
+                  <button class="x-ghost" type="button" id="delUserBtn">Удалить игрока из списка</button>
                 </div>
               </details>
             </div>
@@ -1052,6 +1053,13 @@ tr.is-highlight > :last-child { box-shadow: 12px 0 var(--fill-tertiary); }
         <h2>Сбросить прогресс игрока?</h2>
         <p id="resetText">Весь прогресс будет удалён. Это нельзя отменить.</p>
         <div class="x-row"><button class="x-primary" type="button" id="resetYes">Сбросить</button><button class="x-ghost" type="button" data-close>Отмена</button></div>
+      </div>
+    </dialog>
+    <dialog class="x-dlg" id="dlgDelUser">
+      <div class="x-dlg__body">
+        <h2>Удалить игрока?</h2>
+        <p id="delUserText">Игрок и его прогресс исчезнут из списка на всех устройствах. Это нельзя отменить.</p>
+        <div class="x-row"><button class="x-primary" type="button" id="delUserYes">Удалить</button><button class="x-ghost" type="button" data-close>Отмена</button></div>
       </div>
     </dialog>
     <dialog class="x-dlg" id="dlgDone">
@@ -2136,14 +2144,25 @@ var Chess=function(r){var e="b",n="w",t=-1,o="p",i="b",f="k",u="rnbqkbnr/ppppppp
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (rows) {
             if (!Array.isArray(rows)) return;
+            var inCloud = {};
             rows.forEach(function (row) {
               var k = String(row.name || "").trim().slice(0, 30);
               if (!k || !row.data) return;
+              if (row.data.deleted) { /* игрок удалён: убрать локально и не отправлять обратно */
+                delete store.users[k]; inCloud[k] = true;
+                if (store.last === k) store.last = null;
+                return;
+              }
               var cloudProg = unpackProg(row.data);
               var localProg = store.users[k] ? norm(store.users[k]) : null;
               if (!localProg || countSolved(cloudProg) >= countSolved(localProg)) {
                 store.users[k] = cloudProg;
+                inCloud[k] = true;
               }
+            });
+            /* отправить в облако всех локальных игроков, которых там нет или у кого локально больше решено */
+            Object.keys(store.users).forEach(function (n) {
+              if (!inCloud[n]) sbPushUser(n);
             });
             try { window.localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {}
             if ($("mainScreen").classList.contains("x-hide")) {
@@ -2156,6 +2175,29 @@ var Chess=function(r){var e="b",n="w",t=-1,o="p",i="b",f="k",u="rnbqkbnr/ppppppp
           })
           .catch(function () {});
         }
+
+        function sbMarkDeleted(uName) {
+          fetch(SB_URL + "/rest/v1/players?on_conflict=name", {
+            method: "POST",
+            headers: Object.assign({}, sbHeaders, { "Prefer": "resolution=merge-duplicates,return=minimal" }),
+            body: JSON.stringify({ name: uName, data: { deleted: 1 }, updated_at: new Date().toISOString() })
+          }).catch(function () {});
+        }
+        $("delUserBtn").addEventListener("click", function () {
+          $("delUserText").textContent = "Игрок «" + user + "» и его прогресс исчезнут из списка на всех устройствах. Это нельзя отменить.";
+          openDlg("dlgDelUser");
+        });
+        $("delUserYes").addEventListener("click", function () {
+          closeDlg("dlgDelUser");
+          var n = user;
+          if (!n) return;
+          delete store.users[n];
+          if (store.last === n) store.last = null;
+          user = null; prog = null;
+          sbMarkDeleted(n);
+          $("demoAll").checked = false;
+          showStart();
+        });
 
         var origSave = save;
         save = function () {
