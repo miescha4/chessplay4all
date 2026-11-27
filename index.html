@@ -1062,6 +1062,8 @@ tr.is-highlight > :last-child { box-shadow: 12px 0 var(--fill-tertiary); }
     <dialog class="x-dlg" id="dlgDelUser">
       <div class="x-dlg__body">
         <h2>Удалить игрока?</h2>
+        <label class="x-sub" for="delUserSel">Кого удалить:</label>
+        <select id="delUserSel" style="min-height: var(--tap); font: inherit; padding: 0 8px"></select>
         <p id="delUserText">Игрок и его прогресс исчезнут из списка на всех устройствах. Это нельзя отменить.</p>
         <div class="x-row"><button class="x-primary" type="button" id="delUserYes">Удалить</button><button class="x-ghost" type="button" data-close>Отмена</button></div>
       </div>
@@ -2186,17 +2188,22 @@ var Chess=function(r){var e="b",n="w",t=-1,o="p",i="b",f="k",u="rnbqkbnr/ppppppp
         }
         $("delUserBtn").addEventListener("click", function () {
           if (!adminOk()) return;
-          $("delUserText").textContent = "Игрок «" + user + "» и его прогресс исчезнут из списка на всех устройствах. Это нельзя отменить.";
+          var names = Object.keys(store.users).filter(function (n) { return n !== ADMIN; }).sort();
+          if (!names.length) names = [user];
+          $("delUserSel").innerHTML = names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + "</option>"; }).join("");
+          $("delUserSel").value = names[0];
+          $("delUserText").textContent = "Выбранный игрок и его прогресс исчезнут из списка на всех устройствах. Это нельзя отменить.";
           openDlg("dlgDelUser");
         });
         $("delUserYes").addEventListener("click", function () {
           closeDlg("dlgDelUser");
-          var n = user;
-          if (!n) return;
+          var n = String($("delUserSel").value || "");
+          if (!n || !adminOk()) return;
           delete store.users[n];
-          if (store.last === n) store.last = null;
-          user = null; prog = null;
+          if (store.last === n) store.last = user && user !== n ? user : null;
           sbMarkDeleted(n);
+          if (n !== user) { save(); return; }
+          user = null; prog = null;
           $("demoAll").checked = false;
           showStart();
         });
