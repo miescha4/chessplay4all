@@ -2105,11 +2105,72 @@ var Chess=function(r){var e="b",n="w",t=-1,o="p",i="b",f="k",u="rnbqkbnr/ppppppp
           openTask(0);
         });
 
+     /* ---------- Supabase Cloud Sync ---------- */
+        var SB_URL = "https://supabase.co";
+        var SB_KEY = "sb_publishable_2to2cAnABEBp-rWU6pa1tQ_HOACKUAJ";
+        var sbHeaders = {
+          "apikey": SB_KEY,
+          "Authorization": "Bearer " + SB_KEY,
+          "Content-Type": "application/json"
+        };
+
+        function sbPushUser(uName) {
+          if (!uName || !store.users[uName]) return;
+          var payload = {
+            name: uName,
+            data: packProg(norm(store.users[uName])),
+            updated_at: new Date().toISOString()
+          };
+          fetch(SB_URL + "/rest/v1/players?on_conflict=name", {
+            method: "POST",
+            headers: Object.assign({}, sbHeaders, { "Prefer": "resolution=merge-duplicates,return=minimal" }),
+            body: JSON.stringify(payload)
+          }).catch(function () {});
+        }
+
+        function sbPullAll() {
+          fetch(SB_URL + "/rest/v1/players?select=name,data", {
+            method: "GET",
+            headers: sbHeaders
+          })
+          .then(function (r) { return r.ok ? r.json() : null; })
+          .then(function (rows) {
+            if (!Array.isArray(rows)) return;
+            rows.forEach(function (row) {
+              var k = String(row.name || "").trim().slice(0, 30);
+              if (!k || !row.data) return;
+              var cloudProg = unpackProg(row.data);
+              var localProg = store.users[k] ? norm(store.users[k]) : null;
+              if (!localProg || countSolved(cloudProg) >= countSolved(localProg)) {
+                store.users[k] = cloudProg;
+              }
+            });
+            try { window.localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {}
+            if ($("mainScreen").classList.contains("x-hide")) {
+              showStart();
+            } else if (user && store.users[user]) {
+              prog = store.users[user];
+              renderTop();
+              renderStrip();
+            }
+          })
+          .catch(function () {});
+        }
+
+        var origSave = save;
+        save = function () {
+          origSave();
+          if (user && store.users[user]) {
+            sbPushUser(user);
+          }
+        };
+
         /* ---------- init ---------- */
         window.__chpTest = { CRYPT: CRYPT, packStore: packStore, unpackStore: unpackStore, getStore: function () { return store; } };
         if (!N || typeof Chess === "undefined") { setMsg("Не удалось загрузить задачи.", "bad"); }
         showStart();
         checkReady();
+        sbPullAll();
       })();
     </script>
   </body>
